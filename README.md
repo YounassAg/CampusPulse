@@ -49,6 +49,9 @@ TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost/campus_test pytes
 ```
 Use a disposable database for `TEST_DATABASE_URL`: the tests drop all tables.
 
+## Web app
+Start the server and open `http://localhost:5000/`. It manages buildings and rooms, records occupancy and resolves alerts through the REST API (one static file, `app/static/index.html`, no build step).
+
 ## API
 Browsable documentation: `/docs` (Swagger UI, loaded from a CDN). Raw specification: `/openapi.json`.
 
@@ -105,23 +108,3 @@ Full workflow against a running server (writes demo data): `python scripts/demo.
 - Utilization uses the room's current capacity. Building codes are stored in upper case. Timestamps are UTC.
 - There is no authentication: do not expose the API publicly as is.
 
-## Project structure
-```text
-app/
-  __init__.py   application factory and logging
-  config.py     environment configuration
-  models/       database models and constraints
-  routes/       HTTP layer (one blueprint per resource)
-  services/     occupancy and alert rules
-  schemas/      input validation
-  utils/        response format, errors, helpers
-  openapi.py    API specification
-migrations/     Alembic revisions
-scripts/        workflow demo
-tests/          Pytest suite
-```
-
-## Notes for deployment (M2 and others)
-- Install `requirements.txt`, run `flask --app run db upgrade` once per release, then `gunicorn -c gunicorn.conf.py run:app`.
-- Set `APP_ENV=production` and `DATABASE_URL`. Probe `GET /health` on `PORT`.
-- Run migrations as a separate step, not from every replica.

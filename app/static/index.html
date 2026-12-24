@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CampusPulse</title>
+<style>
+:root{--bg:#f2f6f5;--card:#fff;--ink:#14262b;--line:#c3d3d1;--accent:#0f6e6a;--fill:#cfe8e4;--warn:#f6dfae;--full:#f3c3bd;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1c20;--card:#172a2f;--ink:#e4efed;--line:#34515a;--accent:#63c5bd;--fill:#1f4a4a;--warn:#5c4715;--full:#6b2b26;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:60rem;padding:1rem;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header,.bar,nav,.actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+header{justify-content:space-between}h1{margin:0;font-size:1.5rem}h2{font-size:1.1rem}
+nav{border-bottom:1px solid var(--line);margin:.75rem 0;padding-bottom:.5rem}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:.3rem .6rem}
+button{cursor:pointer}button[aria-pressed=true],button.main{border-color:var(--accent);color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:2px;margin-top:.75rem}
+.room{text-align:left;min-height:7rem;border-radius:0;border-width:2px}
+.room b{display:block;font-size:1.2rem}
+.maintenance{background:repeating-linear-gradient(45deg,var(--card),var(--card) 8px,var(--line) 8px,var(--line) 10px)!important}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;padding:.6rem 0;border-bottom:1px solid var(--line)}
+dialog{width:min(32rem,94vw);background:var(--card);color:var(--ink);border:1px solid var(--accent);border-radius:6px}
+label{display:block;margin:.5rem 0}label input,label select{display:block;width:100%}
+#msg{min-height:1.5em;color:var(--accent)}
+</style>
+</head>
+<body>
+<header><h1>CampusPulse</h1><span id="health">Checking server</span></header>
+<nav id="nav"></nav>
+<div id="msg" role="status"></div>
+<main id="main"></main>
+<dialog id="dlg"></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const TYPES = ["classroom","laboratory","meeting_room","auditorium"];
+const STATUSES = ["available","occupied","maintenance"];
+let tab = "Rooms", unresolvedOnly = true;
+const filters = {building_id:"", room_type:"", status:"", min_capacity:"", free:false};
+
+// el() only ever inserts text nodes, so data from the API is never parsed as HTML.
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.flat().filter(k => k !== null && k !== false));
+  return node;
+}
+const button = (text, onclick, props = {}) => el("button", {type:"button", textContent:text, onclick, ...props});
+const words = s => s.replaceAll("_", " ");
+
+async function api(path, method = "GET", body) {
+  const res = await fetch("/api/v1" + path, {method, headers: body && {"Content-Type":"application/json"}, body: body && JSON.stringify(body)});
+  if (res.status === 204) return null;
+  const json = await res.json();
+  if (!res.ok) throw new Error([json.message, ...Object.values(json.errors || {}).flat()].join(". "));
+  return json.data;
+}
+function say(text) {
+  $("msg").textContent = text;
+  const inside = $("dlg").querySelector(".error");
+  if (inside) inside.textContent = text;
+}
+const run = fn => async (...args) => { try { say(""); await fn(...args); } catch (e) { say(e.message); } };
+
+function open(title, ...content) {
+  $("dlg").replaceChildren(el("h2", {textContent:title}), el("p", {className:"error", role:"alert"}), ...content.flat(), button("Close", () => $("dlg").close()));
+  if (!$("dlg").open) $("dlg").showModal();
+}
+
+function select(name, options, value, blank) {
+  const node = el("select", {name, ariaLabel: words(name)}, blank ? el("option", {value:"", textContent:blank}) : null,
+    options.map(([v, t]) => el("option", {value:v, textContent:t})));
+  node.value = value ?? (blank ? "" : options[0]?.[0]);
+  return node;
+}
+const input = (name, type, value, props = {}) => el("input", {name, type, value: value ?? "", ...props});
+const pairs = list => list.map(v => [v, words(v)]);
+
+function form(title, fields, save, submit = "Save") {
+  const node = el("form", {onsubmit: run(async e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(node));
+    for (const k of ["capacity","building_id","current_occupancy"]) if (k in data) data[k] = Number(data[k]);
+    await save(data);
+    say("Saved");
+  })}, fields.map(([label, control]) => el("label", {textContent:label}, control)), el("button", {className:"main", textContent:submit}));
+  return title ? open(title, node) : node;
+}
+const done = () => { $("dlg").close(); return render(); };
+
+async function remove(path, name) {
+  if (!confirm(`Delete ${name}?`)) return;
+  await api(path, "DELETE");
+  await render();
+}
+
+async function editBuilding(id) {
+  const b = id ? await api("/buildings/" + id) : {};
+  form(id ? "Edit building" : "Add building", [
+    ["Name", input("name","text",b.name,{required:true})], ["Code", input("code","text",b.code,{required:true})],
+    ["Location", input("location","text",b.location,{required:true})], ["Description", input("description","text",b.description)]],
+    async data => { await api(id ? "/buildings/" + id : "/buildings", id ? "PUT" : "POST", data); await done(); });
+}
+
+async function editRoom(id) {
+  const [r, buildings] = await Promise.all([id ? api("/rooms/" + id) : {}, api("/buildings")]);
+  if (!buildings.length) throw new Error("Add a building first");
+  form(id ? "Edit room" : "Add room", [
+    ["Building", select("building_id", buildings.map(b => [b.id, b.name]), r.building_id)],
+    ["Name", input("name","text",r.name,{required:true})],
+    ["Capacity", input("capacity","number",r.capacity,{required:true, min:1})],
+    ["Type", select("room_type", pairs(TYPES), r.room_type)],
+    ["Status", select("status", pairs(STATUSES), r.status)]],
+    async data => {
+      if (id && data.status === r.status) delete data.status;
+      await api(id ? "/rooms/" + id : "/rooms", id ? "PUT" : "POST", data);
+      await done();
+    });
+}
+
+async function roomDetail(id) {
+  const [room, latest, history, alerts] = await Promise.all([api("/rooms/" + id), api(`/rooms/${id}/occupancy`),
+    api(`/occupancy/room/${id}/history?limit=20`), api("/alerts/room/" + id)]);
+  const record = form(null, [["People in the room now", input("current_occupancy","number",null,{required:true, min:0})]],
+    async data => { await api("/occupancy", "POST", {room_id:id, ...data}); await render(); await roomDetail(id); }, "Record occupancy");
+  open(room.name,
+    el("p", {textContent: `${words(room.room_type)}, ${words(room.status)}. ` + (latest ? `${latest.current_occupancy} of ${room.capacity} (${latest.utilization}%)` : `Capacity ${room.capacity}, nothing recorded yet`)}),
+    record,
+    el("h2", {textContent:"Alerts"}), alerts.length ? alerts.map(a => alertRow(a, () => roomDetail(id))) : el("p", {textContent:"No alerts for this room."}),
+    el("h2", {textContent:"Last 20 measurements"}), history.map(h => el("div", {className:"row"}, el("span", {textContent:new Date(h.recorded_at).toLocaleString()}), el("span", {textContent:`${h.current_occupancy} (${h.utilization}%)`}))),
+    el("p", {className:"actions"}, button("Edit room", run(() => editRoom(id))),
+      button("Delete room", run(async () => { await remove("/rooms/" + id, room.name); $("dlg").close(); }))));
+}
+
+function alertRow(a, after) {
+  return el("div", {className:"row"}, el("span", {textContent:`${a.severity}: ${a.message}`}),
+    a.is_resolved ? el("span", {textContent:"Resolved"}) : button("Resolve", run(async () => { await api(`/alerts/${a.id}/resolve`, "PATCH"); await render(); await after?.(); })));
+}
+
+const views = {
+  async Rooms() {
+    const query = new URLSearchParams(Object.entries(filters).filter(([k, v]) => v && k !== "free" && !(k === "status" && filters.free)));
+    const [buildings, rooms, current] = await Promise.all([api("/buildings"), api((filters.free ? "/rooms/available?" : "/rooms?") + query), api("/occupancy")]);
+    const byRoom = new Map(current.map(c => [c.room_id, c]));
+    const bar = el("div", {className:"bar", onchange: run(async e => { const t = e.target; filters[t.name] = t.type === "checkbox" ? t.checked : t.value; await render(); })},
+      select("building_id", buildings.map(b => [b.id, b.name]), filters.building_id, "All buildings"),
+      select("room_type", pairs(TYPES), filters.room_type, "All types"),
+      select("status", pairs(STATUSES), filters.status, "Any status"),
+      input("min_capacity","number",filters.min_capacity,{min:1, placeholder:"Min. capacity", ariaLabel:"Minimum capacity"}),
+      el("span", {}, input("free","checkbox","on",{checked:filters.free, id:"free"}), el("label", {htmlFor:"free", textContent:" Available only", style:"display:inline"})),
+      button("Add room", run(() => editRoom()), {className:"main"}));
+    const tiles = rooms.map(r => {
+      const c = byRoom.get(r.id), pct = c?.utilization ?? 0;
+      const color = pct >= 100 ? "var(--full)" : pct >= 80 ? "var(--warn)" : "var(--fill)";
+      const tile = button("", run(() => roomDetail(r.id)), {className:`room ${r.status}`});
+      tile.style.background = `linear-gradient(to top, ${color} ${pct}%, var(--card) ${pct}%)`;
+      tile.append(el("b", {textContent:r.name}), el("div", {textContent:`${c?.current_occupancy ?? "?"} / ${r.capacity}`}), el("div", {textContent:words(r.status)}));
+      return tile;
+    });
+    return [bar, tiles.length ? el("div", {className:"grid"}, tiles) : el("p", {textContent:"No rooms match. Add one or change the filters."})];
+  },
+  async Buildings() {
+    const buildings = await api("/buildings");
+    return [button("Add building", run(() => editBuilding()), {className:"main"}),
+      ...buildings.map(b => el("div", {className:"row"}, el("span", {}, el("b", {textContent:`${b.code} ${b.name}`}), el("div", {textContent:[b.location, b.description].filter(Boolean).join(". ")})),
+        el("span", {className:"actions"}, button("Edit", run(() => editBuilding(b.id))), button("Delete", run(() => remove("/buildings/" + b.id, b.name))))))];
+  },
+  async Alerts() {
+    const alerts = await api(unresolvedOnly ? "/alerts/unresolved" : "/alerts");
+    return [button(unresolvedOnly ? "Show resolved too" : "Show open only", run(async () => { unresolvedOnly = !unresolvedOnly; await render(); })),
+      ...(alerts.length ? alerts.map(a => alertRow(a)) : [el("p", {textContent:"No alerts to show."})])];
+  }
+};
+
+async function render() {
+  $("nav").replaceChildren(...Object.keys(views).map(name => button(name, run(async () => { tab = name; await render(); }), {ariaPressed: String(tab === name)})));
+  const current = tab, content = await views[current]();
+  if (current === tab) $("main").replaceChildren(...content);
+}
+
+async function health() {
+  const ok = await fetch("/health").then(r => r.ok, () => false);
+  $("health").textContent = ok ? "Server healthy" : "Server unavailable";
+}
+health(); setInterval(health, 30000);
+run(render)();
+</script>
+</body>
+</html>

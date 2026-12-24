@@ -32,7 +32,7 @@ def test_unknown_route_and_method_use_json(client):
 def test_openapi_lists_every_route(app, client):
     documented = client.get("/openapi.json").get_json()["paths"]
     for rule in app.url_map.iter_rules():
-        if rule.endpoint.startswith(("static", "docs.")):
+        if rule.endpoint.startswith(("static", "docs.", "web.")):
             continue
         path = rule.rule
         for argument in rule.arguments:
@@ -49,3 +49,9 @@ def test_database_url(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     with pytest.raises(RuntimeError):
         database_url()
+
+
+def test_web_app_is_served(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"CampusPulse" in response.data
