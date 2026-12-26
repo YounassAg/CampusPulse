@@ -1,0 +1,94 @@
+# Workflow name displayed in the GitHub Actions tab
+name: ci-cd
+
+# Trigger the pipeline on pushes to main and on all pull requests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Job 1: Run automated tests (runs on both PRs and pushes to main)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # Download repository code onto the runner
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      # Install Python 3.12 on the runner
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # Install development and testing dependencies
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      # Run pytest with code coverage on the app package
+      - name: Run tests with coverage
+        run: pytest --cov=app
+
+  # Job 2: Build and push Docker image to GHCR (only on pushes to main after tests pass)
+  build:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    # Grant permission to read code and push container packages to GHCR
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # Download repository code onto the runner
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      # Authenticate to GitHub Container Registry using the built-in token
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Build the image from the Dockerfile and push it tagged with the commit SHA
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/younassag/campuspulse:${{ github.sha }}
+
+  # Job 3: Deploy to the k3s cluster using the self-hosted runner on k3s-master
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: [self-hosted, k3s]
+    steps:
+      # Download repository code (including k8s manifests) onto the runner
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      # Replace the IMAGE_TAG placeholder in Kubernetes manifests with the current commit SHA
+      - name: Update image tag in manifests
+        run: sed -i "s|IMAGE_TAG|$GITHUB_SHA|g" k8s/*.yaml
+
+      # Apply namespace and PostgreSQL manifests and wait until PostgreSQL is ready
+      - name: Deploy namespace and PostgreSQL
+        run: |
+          kubectl apply -f k8s/namespace.yaml -f k8s/postgres.yaml
+          kubectl -n campuspulse rollout status statefulset/postgres --timeout=180s
+
+      # Delete any previous migration job, recreate it, and wait for completion
+      - name: Run database migration job
+        run: |
+          kubectl -n campuspulse delete job campuspulse-migrate --ignore-not-found
+          kubectl apply -f k8s/migrate-job.yaml
+          kubectl -n campuspulse wait --for=condition=complete job/campuspulse-migrate --timeout=180s
+
+      # Apply the application deployment/service/ingress and wait for rollout to finish
+      - name: Deploy application
+        run: |
+          kubectl apply -f k8s/app.yaml
+          kubectl -n campuspulse rollout status deployment/campuspulse --timeout=180s
