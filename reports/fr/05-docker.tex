@@ -1,0 +1,6 @@
+\chapter{Conteneurisation}
+L'image est basée sur \texttt{python:3.12-slim}, installe les dépendances, s'exécute avec un utilisateur non root et lance Gunicorn sur le port 5000. Docker Compose définit trois services : \texttt{postgres} (version 17, avec contrôle de santé et volume persistant), \texttt{migrate} (applique les migrations une fois) et \texttt{web}, qui démarre après la réussite de la migration. Le mot de passe de la base provient de l'environnement.
+\begin{lstlisting}
+docker compose up --build
+\end{lstlisting}
+\shot{Capture : conteneurs en cours d'exécution}

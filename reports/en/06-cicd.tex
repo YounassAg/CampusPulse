@@ -1,0 +1,8 @@
+\chapter{Continuous integration and deployment}
+A GitHub Actions workflow chains three jobs. The image is tagged with the commit SHA. The deployment job runs on a self-hosted runner on the k3s master.
+\begin{lstlisting}
+push / pull request -> test (pytest) -> build (image on GHCR) -> deploy (k3s)
+                                        build and deploy: push to main only
+\end{lstlisting}
+The deployment job needs \texttt{postgres.yaml}, \texttt{migrate-job.yaml} and \texttt{app.yaml}, which are not yet in the repository.
+\todo{update once the manifests are merged}\shot{Screenshot: successful pipeline}

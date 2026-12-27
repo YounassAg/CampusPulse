@@ -1,0 +1,32 @@
+\documentclass[12pt,a4paper]{report}
+\input{preamble}
+\usepackage[french]{babel}
+\begin{document}
+\begin{titlepage}\centering
+\todo{université et faculté, logo}\par\vspace{2cm}
+Master DSBD \& IA\par\vspace{1cm}
+{\Large Rapport du projet final DevOps}\par\vspace{1cm}
+{\Huge\bfseries CampusPulse}\par\vspace{0.5cm}
+{\large Gestion intelligente d'un campus universitaire}\par\vfill
+Réalisé par : \todo{cinq noms}\par\vspace{0.5cm}
+Encadré par : \todo{professeur}\par\vfill
+2026--2027
+\end{titlepage}
+\pagenumbering{roman}
+\chapter*{Résumé}
+Ce rapport présente CampusPulse, une API REST Flask pour les salles, l'occupation et les alertes d'un campus, ainsi que la chaîne DevOps utilisée pour la tester, l'empaqueter et la déployer. \todo{résultat principal}
+\tableofcontents
+\listoffigures
+\clearpage\pagenumbering{arabic}
+\input{fr/01-introduction}
+\input{fr/02-organisation}
+\input{fr/03-application}
+\input{fr/04-tests}
+\input{fr/05-docker}
+\input{fr/06-cicd}
+\input{fr/07-terraform}
+\input{fr/08-ansible-k3s}
+\input{fr/09-kubernetes}
+\input{fr/10-security-limits}
+\input{fr/11-conclusion}
+\end{document}

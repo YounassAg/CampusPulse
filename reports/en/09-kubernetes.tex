@@ -1,0 +1,16 @@
+\chapter{Kubernetes deployment}
+The namespace \texttt{campuspulse} and its ConfigMap are written on the branch \texttt{feature/kubernetes-m2}. The planned design is below; confirm each item after deployment.
+
+\noindent\begin{tabularx}{\linewidth}{lX}
+\toprule
+Object & Planned role\\
+\midrule
+Deployment & two application pods\\
+StatefulSet & PostgreSQL 17 with a 2 GiB persistent volume\\
+Job & database migration before rollout\\
+Secret & credentials, kept out of Git\\
+Service, Ingress & internal access and Traefik routing\\
+Probes & readiness on /health, TCP liveness\\
+\bottomrule
+\end{tabularx}
+\shot{Screenshot: deployed application}
