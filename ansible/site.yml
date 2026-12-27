@@ -1,0 +1,93 @@
+- name: Prepare both VMs
+  hosts: all
+  become: true
+  tasks:
+    - name: Wait for first boot to finish
+      command: cloud-init status --wait
+      register: ci
+      changed_when: false
+      failed_when: ci.rc == 1
+    - name: Create the Docker config folder
+      file:
+        path: /etc/docker
+        state: directory
+    - name: Keep Docker away from the cluster network
+      copy:
+        dest: /etc/docker/daemon.json
+        content: '{"iptables": false, "bridge": "none"}'
+    - name: Install packages
+      apt:
+        name: [python3, curl, docker.io]
+        update_cache: true
+        lock_timeout: 300
+    - name: Remove Oracle REJECT rules from the saved firewall
+      lineinfile:
+        path: /etc/iptables/rules.v4
+        regexp: '^-A (INPUT|FORWARD) -j REJECT'
+        state: absent
+    - name: Remove them from the running firewall
+      shell: |
+        for chain in INPUT FORWARD; do
+          while iptables -D $chain -j REJECT --reject-with icmp-host-prohibited 2>/dev/null; do
+            echo removed
+          done
+        done
+      register: fw
+      changed_when: "'removed' in fw.stdout"
+
+- name: Install the k3s server
+  hosts: master
+  become: true
+  tasks:
+    - name: Install
+      shell: |
+        set -o pipefail
+        curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable INSTALL_K3S_EXEC="server --node-name k3s-master" sh -
+      args:
+        executable: /bin/bash
+        creates: /usr/local/bin/k3s
+    - name: Read the join token
+      slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: token
+    - name: Create the kubeconfig folder
+      file:
+        path: /home/ubuntu/.kube
+        state: directory
+        owner: ubuntu
+        mode: "0700"
+    - name: Give the runner user its kubeconfig
+      copy:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: /home/ubuntu/.kube/config
+        remote_src: true
+        owner: ubuntu
+        mode: "0600"
+
+- name: Join the worker
+  hosts: worker
+  become: true
+  tasks:
+    - name: Install the agent
+      shell: |
+        set -o pipefail
+        curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable INSTALL_K3S_EXEC="--node-name k3s-worker" sh -
+      args:
+        executable: /bin/bash
+        creates: /usr/local/bin/k3s
+      environment:
+        K3S_URL: "https://{{ hostvars['k3s-master'].private_ip }}:6443"
+        K3S_TOKEN: "{{ hostvars['k3s-master'].token.content | b64decode | trim }}"
+
+- name: Create the namespace and secret
+  hosts: master
+  become: true
+  tasks:
+    - name: Apply them
+      shell: |
+        k3s kubectl create namespace campuspulse --dry-run=client -o yaml | k3s kubectl apply -f -
+        k3s kubectl -n campuspulse create secret generic campuspulse-secrets \
+          --from-literal=POSTGRES_PASSWORD='{{ postgres_password }}' \
+          --from-literal=DATABASE_URL='postgresql://campuspulse:{{ postgres_password }}@postgres:5432/campuspulse' \
+          --dry-run=client -o yaml | k3s kubectl apply -f -
+      no_log: true
