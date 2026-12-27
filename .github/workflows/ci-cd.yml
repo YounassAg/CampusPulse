@@ -1,50 +1,64 @@
-# Workflow name displayed in the GitHub Actions tab
+# CampusPulse CI/CD Pipeline (Oracle Cloud / k3s)
 name: ci-cd
 
-# Trigger the pipeline on pushes to main and on all pull requests
+# Trigger the workflow on pushes to main and on all pull requests
 on:
   push:
     branches: [main]
   pull_request:
 
 jobs:
-  # Job 1: Run automated tests (runs on both PRs and pushes to main)
+  # ---------------------------------------------------------------------------
+  # 1. TEST JOB: Run automated unit tests with coverage on every PR and push
+  # ---------------------------------------------------------------------------
   test:
     runs-on: ubuntu-latest
     steps:
-      # Download repository code onto the runner
+      # Download the repository code
       - name: Checkout code
         uses: actions/checkout@v5
 
-      # Install Python 3.12 on the runner
+      # Install Python 3.12 runtime
       - name: Set up Python 3.12
         uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
-      # Install development and testing dependencies
+      # Install app and test dependencies
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      # Run pytest with code coverage on the app package
+      # Run pytest and measure code coverage for the app package
       - name: Run tests with coverage
         run: pytest --cov=app
 
-  # Job 2: Build and push Docker image to GHCR (only on pushes to main after tests pass)
+  # ---------------------------------------------------------------------------
+  # 2. BUILD JOB: Build multi-arch Docker image and push to GHCR (push only)
+  # ---------------------------------------------------------------------------
   build:
+    # Only build and push when code is pushed/merged to main (skip on PRs)
     if: github.event_name == 'push'
+    # Wait for the test job to pass before building
     needs: test
     runs-on: ubuntu-latest
-    # Grant permission to read code and push container packages to GHCR
+    # Grant permission to read repo code and push images to GHCR
     permissions:
       contents: read
       packages: write
     steps:
-      # Download repository code onto the runner
+      # Download the repository code
       - name: Checkout code
         uses: actions/checkout@v5
 
-      # Authenticate to GitHub Container Registry using the built-in token
+      # Enable QEMU emulation to build images for both x86 (amd64) and ARM (arm64)
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      # Enable Docker Buildx for multi-platform builds
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Authenticate to GitHub Container Registry (GHCR) using the automatic token
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
@@ -52,43 +66,33 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Build the image from the Dockerfile and push it tagged with the commit SHA
+      # Build the Docker image for amd64 & arm64, tag with the commit SHA, and push
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/younassag/campuspulse:${{ github.sha }}
 
-  # Job 3: Deploy to the k3s cluster using the self-hosted runner on k3s-master
+  # ---------------------------------------------------------------------------
+  # 3. DEPLOY JOB: Deploy the new image to the k3s cluster (self-hosted runner)
+  # ---------------------------------------------------------------------------
   deploy:
+    # Only deploy on pushes/merges to main (skip on PRs)
     if: github.event_name == 'push'
+    # Wait for the build job to finish pushing the image to GHCR
     needs: build
+    # Run on the self-hosted runner installed on the OCI k3s-master VM (label: k3s)
     runs-on: [self-hosted, k3s]
+    # Point kubectl to the k3s kubeconfig created for the ubuntu user
+    env:
+      KUBECONFIG: /home/ubuntu/.kube/config
     steps:
-      # Download repository code (including k8s manifests) onto the runner
+      # Download the repository code (to access k8s/ manifests and scripts/deploy.sh)
       - name: Checkout code
         uses: actions/checkout@v5
 
-      # Replace the IMAGE_TAG placeholder in Kubernetes manifests with the current commit SHA
-      - name: Update image tag in manifests
-        run: sed -i "s|IMAGE_TAG|$GITHUB_SHA|g" k8s/*.yaml
-
-      # Apply namespace and PostgreSQL manifests and wait until PostgreSQL is ready
-      - name: Deploy namespace and PostgreSQL
-        run: |
-          kubectl apply -f k8s/namespace.yaml -f k8s/postgres.yaml
-          kubectl -n campuspulse rollout status statefulset/postgres --timeout=180s
-
-      # Delete any previous migration job, recreate it, and wait for completion
-      - name: Run database migration job
-        run: |
-          kubectl -n campuspulse delete job campuspulse-migrate --ignore-not-found
-          kubectl apply -f k8s/migrate-job.yaml
-          kubectl -n campuspulse wait --for=condition=complete job/campuspulse-migrate --timeout=180s
-
-      # Apply the application deployment/service/ingress and wait for rollout to finish
-      - name: Deploy application
-        run: |
-          kubectl apply -f k8s/app.yaml
-          kubectl -n campuspulse rollout status deployment/campuspulse --timeout=180s
+      # Execute the deployment script using the exact commit SHA as the image tag
+      - name: Deploy to k3s cluster
+        run: bash scripts/deploy.sh "$GITHUB_SHA"
