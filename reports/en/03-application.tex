@@ -1,0 +1,36 @@
+\chapter{Application}
+\section{Architecture}
+The API uses Python, Flask, SQLAlchemy and Marshmallow, with PostgreSQL in production and SQLite for development and tests. Routes handle HTTP, services hold the business rules, models define data and constraints.
+\section{Data model}
+\noindent\begin{tabularx}{\linewidth}{lX}
+\toprule
+Entity & Main attributes and relations\\
+\midrule
+Building & name, code (unique), location; has many rooms\\
+Room & name, capacity, room\_type, status\\
+Occupancy & current\_occupancy, recorded\_at; history per room\\
+Alert & alert\_type, severity, is\_resolved; linked to a room\\
+\bottomrule
+\end{tabularx}
+\section{REST endpoints}
+\noindent\begin{tabularx}{\linewidth}{lX}
+\toprule
+Path & Operations\\
+\midrule
+\texttt{/health} & health and database check\\
+\texttt{/api/v1/buildings} & create, list, read, update, delete\\
+\texttt{/api/v1/rooms} & CRUD, filters, available rooms, latest occupancy\\
+\texttt{/api/v1/occupancy} & record, current values, history\\
+\texttt{/api/v1/alerts} & list, unresolved, by room, resolve\\
+\bottomrule
+\end{tabularx}
+\section{Business rules}
+\begin{itemize}
+\item Capacity is positive and occupancy stays between zero and capacity.
+\item Utilisation is occupancy divided by capacity, times 100.
+\item An alert is raised at 80\% (near capacity), 100\% (full) and on maintenance, without duplicate active alerts.
+\item A room under maintenance stays in maintenance when occupancy is recorded.
+\end{itemize}
+\section{Web interface}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{rooms}\caption{Rooms view (demonstration data)}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{alerts}\caption{Alerts view (demonstration data)}\end{figure}

@@ -1,0 +1,36 @@
+\chapter{Application}
+\section{Architecture}
+L'API utilise Python, Flask, SQLAlchemy et Marshmallow, avec PostgreSQL en production et SQLite pour le développement et les tests. Les routes gèrent HTTP, les services portent les règles métier et les modèles définissent les données et leurs contraintes.
+\section{Modèle de données}
+\noindent\begin{tabularx}{\linewidth}{lX}
+\toprule
+Entité & Attributs et relations principaux\\
+\midrule
+Building & name, code (unique), location; possède plusieurs salles\\
+Room & name, capacity, room\_type, status\\
+Occupancy & current\_occupancy, recorded\_at; historique par salle\\
+Alert & alert\_type, severity, is\_resolved; liée à une salle\\
+\bottomrule
+\end{tabularx}
+\section{Points d'accès REST}
+\noindent\begin{tabularx}{\linewidth}{lX}
+\toprule
+Chemin & Opérations\\
+\midrule
+\texttt{/health} & état de l'application et de la base\\
+\texttt{/api/v1/buildings} & créer, lister, lire, modifier, supprimer\\
+\texttt{/api/v1/rooms} & CRUD, filtres, salles disponibles, dernière occupation\\
+\texttt{/api/v1/occupancy} & enregistrer, valeurs actuelles, historique\\
+\texttt{/api/v1/alerts} & lister, non résolues, par salle, résoudre\\
+\bottomrule
+\end{tabularx}
+\section{Règles métier}
+\begin{itemize}
+\item La capacité est positive et l'occupation reste entre zéro et la capacité.
+\item Le taux d'utilisation est l'occupation divisée par la capacité, multipliée par 100.
+\item Une alerte est créée à 80\,\% (presque pleine), à 100\,\% (pleine) et en cas de maintenance, sans doublon actif.
+\item Une salle en maintenance le reste lorsqu'une occupation est enregistrée.
+\end{itemize}
+\section{Interface web}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{rooms}\caption{Vue des salles (données de démonstration)}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{alerts}\caption{Vue des alertes (données de démonstration)}\end{figure}

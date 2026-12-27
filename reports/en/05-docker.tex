@@ -1,0 +1,6 @@
+\chapter{Containerisation}
+The image is based on \texttt{python:3.12-slim}, installs the dependencies, runs as a non-root user and starts Gunicorn on port 5000. Docker Compose defines three services: \texttt{postgres} (version 17, with a health check and a persistent volume), \texttt{migrate} (applies the database migrations once) and \texttt{web}, which starts after the migration succeeds. The database password comes from the environment.
+\begin{lstlisting}
+docker compose up --build
+\end{lstlisting}
+\shot{Screenshot: running containers}

@@ -1,0 +1,12 @@
+% Shared layout. Adapt fonts, margins and spacing here to the professor's rules.
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,geometry,setspace,graphicx,xcolor,booktabs,tabularx,listings,float,hyperref}
+\geometry{a4paper,margin=2.5cm}
+\onehalfspacing
+\graphicspath{{figures/}}
+\hypersetup{colorlinks=true,linkcolor=teal!70!black,urlcolor=teal!70!black}
+\lstset{basicstyle=\ttfamily\small,frame=single,breaklines=true,columns=fullflexible,keepspaces=true}
+\newcommand{\todo}[1]{\textcolor{orange!80!black}{\bfseries[#1]}}
+\sloppy
+\newcommand{\shot}[1]{\begin{figure}[H]\centering\fbox{\parbox[c][4cm][c]{0.85\linewidth}{\centering\todo{#1}}}\caption{#1}\end{figure}}

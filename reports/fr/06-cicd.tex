@@ -1,0 +1,8 @@
+\chapter{Intégration et déploiement continus}
+Un workflow GitHub Actions enchaîne trois tâches. L'image est étiquetée avec le SHA du commit. Le déploiement s'exécute sur un runner auto-hébergé sur le nœud maître k3s.
+\begin{lstlisting}
+push / pull request -> test (pytest) -> build (image on GHCR) -> deploy (k3s)
+                                        build and deploy: push to main only
+\end{lstlisting}
+La tâche de déploiement requiert \texttt{postgres.yaml}, \texttt{migrate-job.yaml} et \texttt{app.yaml}, qui ne sont pas encore dans le dépôt.
+\todo{à mettre à jour après la fusion des manifestes}\shot{Capture : pipeline réussi}
