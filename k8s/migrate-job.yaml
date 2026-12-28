@@ -1,0 +1,35 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: campuspulse-migrate
+  namespace: campuspulse
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: campuspulse-migrate
+        app.kubernetes.io/part-of: campuspulse
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ghcr.io/younassag/campuspulse:IMAGE_TAG
+          imagePullPolicy: IfNotPresent
+          command: ["flask", "--app", "run", "db", "upgrade"]
+          envFrom:
+            - configMapRef:
+                name: campuspulse-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: campuspulse-secrets
+                  key: DATABASE_URL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
