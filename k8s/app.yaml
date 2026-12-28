@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: campuspulse, namespace: campuspulse}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: campuspulse}
+  template:
+    metadata:
+      labels: {app: campuspulse}
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/younassag/campuspulse:IMAGE_TAG
+          ports: [{containerPort: 5000}]
+          env:
+            - {name: APP_ENV, value: production}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: campuspulse-secrets, key: DATABASE_URL}
+          readinessProbe:
+            httpGet: {path: /health, port: 5000}
+          livenessProbe:
+            tcpSocket: {port: 5000}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 384Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: campuspulse, namespace: campuspulse}
+spec:
+  selector: {app: campuspulse}
+  ports: [{port: 80, targetPort: 5000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: campuspulse, namespace: campuspulse}
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: campuspulse
+                port: {number: 80}
